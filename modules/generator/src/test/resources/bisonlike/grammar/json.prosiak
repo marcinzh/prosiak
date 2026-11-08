@@ -1,0 +1,46 @@
+;; processed sample from java Cups
+%%lexis
+token =
+	| %eof
+	| "true" -> #TRUE
+	| "false" -> #FALSE
+	| "null" -> #NULL
+	| "[" -> #LSQUARE
+	| "]" -> #RSQUARE
+	| "{" -> #LCURLY
+	| "}" -> #RCURLY
+	| ":" -> #COLON
+	| "," -> #COMMA
+	| string 
+	| number 
+
+#number : ${Double} = "42" -> ${42}
+#string : ${String} = "foo" -> ${"foo"}
+
+%%syntax
+value : %Any = 
+	| #string 
+	| #number 
+	| #TRUE  -> ${true}
+	| #FALSE -> ${false}
+	| #NULL  -> ${null}
+	| #LSQUARE arrayElementsOpt #RSQUARE
+	| #LCURLY objectElementsOpt #RCURLY -> ${null}
+
+arrayElementsOpt : %Any =
+	| ()
+	| arrayElements
+
+arrayElements : %Any =
+	| value	
+	| arrayElements #COMMA value
+
+objectElementsOpt : %Any =
+	| ()
+	| objectElements
+
+objectElements : %Any =
+	| kv	
+	| objectElements #COMMA kv
+
+kv = #string #COLON value

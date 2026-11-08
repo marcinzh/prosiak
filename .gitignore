@@ -1,7 +1,5 @@
 *.class
 *.log
-
-# sbt specific
 .bsp/
 .bloop/
 .metals/
@@ -14,3 +12,4 @@ lib_managed/
 src_managed/
 project/boot/
 project/plugins/project/
+.bash-hist

@@ -1,0 +1,89 @@
+$accept = . value $end {$end}
+value = . FALSE {$end}
+value = . LCURLY objectElementsOpt RCURLY {$end}
+value = . LSQUARE arrayElementsOpt RSQUARE {$end}
+value = . NULL {$end}
+value = . TRUE {$end}
+value = . number {$end}
+value = . string {$end}
+
+$accept = value . $end {$end}
+
+$accept = value $end . {$end}
+
+arrayElements = . arrayElements COMMA value {COMMA RSQUARE}
+arrayElements = . value {COMMA RSQUARE}
+arrayElementsOpt = . {RSQUARE}
+arrayElementsOpt = . arrayElements {RSQUARE}
+value = . FALSE {COMMA RSQUARE}
+value = . LCURLY objectElementsOpt RCURLY {COMMA RSQUARE}
+value = . LSQUARE arrayElementsOpt RSQUARE {COMMA RSQUARE}
+value = . NULL {COMMA RSQUARE}
+value = . TRUE {COMMA RSQUARE}
+value = . number {COMMA RSQUARE}
+value = . string {COMMA RSQUARE}
+value = LSQUARE . arrayElementsOpt RSQUARE {$end COMMA RCURLY RSQUARE}
+
+arrayElements = arrayElements . COMMA value {COMMA RSQUARE}
+arrayElementsOpt = arrayElements . {RSQUARE}
+
+arrayElements = arrayElements COMMA . value {COMMA RSQUARE}
+value = . FALSE {COMMA RSQUARE}
+value = . LCURLY objectElementsOpt RCURLY {COMMA RSQUARE}
+value = . LSQUARE arrayElementsOpt RSQUARE {COMMA RSQUARE}
+value = . NULL {COMMA RSQUARE}
+value = . TRUE {COMMA RSQUARE}
+value = . number {COMMA RSQUARE}
+value = . string {COMMA RSQUARE}
+
+arrayElements = arrayElements COMMA value . {COMMA RSQUARE}
+
+arrayElements = value . {COMMA RSQUARE}
+
+kv = . string COLON value {COMMA RCURLY}
+objectElements = . kv {COMMA RCURLY}
+objectElements = . objectElements COMMA kv {COMMA RCURLY}
+objectElementsOpt = . {RCURLY}
+objectElementsOpt = . objectElements {RCURLY}
+value = LCURLY . objectElementsOpt RCURLY {$end COMMA RCURLY RSQUARE}
+
+kv = . string COLON value {COMMA RCURLY}
+objectElements = objectElements COMMA . kv {COMMA RCURLY}
+
+kv = string . COLON value {COMMA RCURLY}
+
+kv = string COLON . value {COMMA RCURLY}
+value = . FALSE {COMMA RCURLY}
+value = . LCURLY objectElementsOpt RCURLY {COMMA RCURLY}
+value = . LSQUARE arrayElementsOpt RSQUARE {COMMA RCURLY}
+value = . NULL {COMMA RCURLY}
+value = . TRUE {COMMA RCURLY}
+value = . number {COMMA RCURLY}
+value = . string {COMMA RCURLY}
+
+kv = string COLON value . {COMMA RCURLY}
+
+objectElements = kv . {COMMA RCURLY}
+
+objectElements = objectElements . COMMA kv {COMMA RCURLY}
+objectElementsOpt = objectElements . {RCURLY}
+
+objectElements = objectElements COMMA kv . {COMMA RCURLY}
+
+value = FALSE . {$end COMMA RCURLY RSQUARE}
+
+value = LCURLY objectElementsOpt . RCURLY {$end COMMA RCURLY RSQUARE}
+
+value = LCURLY objectElementsOpt RCURLY . {$end COMMA RCURLY RSQUARE}
+
+value = LSQUARE arrayElementsOpt . RSQUARE {$end COMMA RCURLY RSQUARE}
+
+value = LSQUARE arrayElementsOpt RSQUARE . {$end COMMA RCURLY RSQUARE}
+
+value = NULL . {$end COMMA RCURLY RSQUARE}
+
+value = TRUE . {$end COMMA RCURLY RSQUARE}
+
+value = number . {$end COMMA RCURLY RSQUARE}
+
+value = string . {$end COMMA RCURLY RSQUARE}

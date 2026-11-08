@@ -1,0 +1,26 @@
+%%lexis
+token = %eof -> %halt | %keyword | white | number
+
+white = '\_ \t \n \r'
+
+#number : ${Double} = [int (exp? | frac exp?)] -> ${java.lang.Double.valueOf(%string)}
+
+int = "-"? ("0" | '1..9' '0..9'*)
+frac = "." '0..9'+
+exp = %"e" '+ -'? '0..9'+
+
+%%syntax
+expr : ${Double} =
+	| expr "+" term -> ${%0 + %1}
+	| expr "-" term -> ${%0 - %1}
+	| term
+
+term =
+	| term "*" factor -> ${%0 * %1}
+	| term "/" factor -> ${%0 / %1}
+	| factor
+
+factor =
+	| #number
+	| "(" expr ")"
+	| "-" factor -> ${- %0}

@@ -1,0 +1,300 @@
+name = "Prosiak"
+%%header
+package prosiak.generator.frontend.metaparser
+import prosiak.generator.SrcLoc
+import prosiak.generator.common.data.character.CodePoint.Syntax._
+import prosiak.generator.frontend.ast.defn._
+import prosiak.generator.frontend.ast.expr._
+import prosiak.generator.frontend.ast.action._
+import prosiak.generator.frontend.typ.Type
+
+%%lexis-body
+  val strbuf = new StringBuilder
+  def strDone() = { val x = strbuf.toString(); strbuf.clear(); x }
+
+%%syntax-body
+  var locator: SrcLoc.Locator = null
+  def sl0 = locator.make(proStart, proEnd)
+  def sl1(i: Int) = locator.make(proArgStart(i), proArgEnd(i))
+  def many(args: Vector[Expr], cons: Vector[Expr] => Expr): Expr = {
+    if args.size == 1 then args.head else cons(args)
+  }
+
+%%lexis
+
+%token #charSet : ${Boolean}
+%token #wallKind : ${WallKind}
+%token #char : ${Char}
+
+%start token =
+  | %eof -> %halt
+  | keyword
+  | WHITE
+  | ";" -> %goto comment
+  | #word
+  | #hash
+  | #number
+  | quote
+  | code
+  | section
+  | wall
+
+keyword =
+  | %keyword
+  | ellipsis
+  | "%" [wordChars] -> %error ${s"Invalid keyword: %${%1}"}
+
+ellipsis = ".."  -> %keyword ".."
+
+EOL = <'\n \r' | "\r\n">
+WHITE = '\_ \t \n \r'
+WHITE_UNTIL_EOL  = '\_ \t'* EOL
+
+%start comment =
+  | %eof -> %halt
+  | EOL -> %goto token
+  | <_>
+
+#word : ${String} =
+  | [wordChars] \ lhsLookahead -> %emit #LHS, %0
+  | [wordChars]
+
+#hash : ${String} =
+  | "#" [wordChars] \ lhsLookahead -> %emit #LHS, %1
+  | "#" [wordChars] -> %1
+
+lhsLookahead = WHITE* ': ='
+
+wordChars = '_ a..z A..Z' '_ a..z 0..9 A..Z'*
+
+#number : ${Int} =
+  | ['0..9'+]   -> ${Integer.parseInt(%0, 10)} 
+  | "0x" [hex+] -> ${Integer.parseInt(%1, 16)} 
+
+quote = 
+  | "\""  -> %goto string
+  | "%\"" -> %goto string, %emit #CASE_INSENSITIVE
+  | "'"   -> %goto charSet, %emit #charSet ${false}
+  | "~'"  -> %goto charSet, %emit #charSet ${true}
+
+%start #string : ${String} =
+  | '"'  -> %emit ${strDone()}, %goto token 
+  | ()   -> %emit ${strDone()}, %goto token, %error ${"Unterminated string"}
+  | '\\' esc -> %do ${strbuf += %1}
+  | ~'" \\'  -> %do ${strbuf += %0}
+
+%start charSet =
+  | WHITE
+  | "'"   -> %goto token
+  | char  -> %emit #char %0
+  | ellipsis
+
+char : %Char =
+  | <'\\'> esc
+  | ~'\\'     
+
+esc : %Char = 
+  | '\\ \" /'
+  | "_"         -> ${' '}
+  | 'bfnrt'     -> ${"\b\f_\n\r\t".apply((%0.toInt - 96) >>> 2)}
+  | 'x' [hex^2] -> ${Integer.parseInt(%1, 16).toChar}
+  | 'u' [hex^4] -> ${Integer.parseInt(%1, 16).toChar}
+  | ~'bfnrtxu_\\\"/' -> %0
+
+hex = '0..9 a..f A..F'
+
+;;-----------------------
+
+section =
+  | "%%lexis"  WHITE_UNTIL_EOL -> %keyword "%%lexis"
+  | "%%syntax" WHITE_UNTIL_EOL -> %keyword "%%syntax"
+
+wall = wallKind WHITE_UNTIL_EOL -> %emit #wallKind ${%0}, %goto wallLine
+
+wallKind : ${WallKind} =
+  | "%%header"      -> ${WallKind.Header}
+  | "%%lexis-body"  -> ${WallKind.BodyLexical}
+  | "%%syntax-body" -> ${WallKind.BodySyntactical}
+
+%start #wallLine : ${String} =
+  | EOL -> ${""}
+  | [~'% \n' ~'\n'*] EOL -> ${%0}
+  | () -> %goto token
+
+;;-----------------------
+
+code =
+  | "$"? "{" -> %emit #CODE_FRAGS, %goto codeFragToplevel
+  | argHole
+
+%start codeFragToplevel =
+  | argHole
+  | #codeFrag
+  | "}" -> %goto token
+
+%start codeFragNested =
+  | argHole
+  | #codeFrag
+  | "}" -> %emit #codeFrag ${CodeFrag.RawText(%0)}, %return
+
+#codeFrag : ${CodeFrag} =
+  | "%start" index -> ${CodeFrag.ArgStart(%1)}
+  | "%end" index   -> ${CodeFrag.ArgEnd(%1)}
+  | "%start"       -> ${CodeFrag.Start}
+  | "%end"         -> ${CodeFrag.End}
+  | [~'%{}'*]      -> ${CodeFrag.RawText(%0)}
+  | [~'%{}'* "{"]  -> ${CodeFrag.RawText(%0)}, %gosub codeFragNested
+  | ["%"+]         -> ${CodeFrag.RawText(%0)}
+
+argHole = "%" index -> %emit #codeFrag ${CodeFrag.ArgHole(%1)}
+
+index : ${Int} = ['0..9'+] -> ${Integer.parseInt(%0, 10)}
+
+;;-----------------------
+%%syntax
+;;-----------------------
+
+root : ${Root} =
+  configMod* wall* lexicalSection syntacticalSection -> ${Root(
+    lexicalStage = %2,
+    syntacticalStage = %3,
+    tokens = Vector(),
+    configMods = %0,
+    walls = %1
+  )}
+
+configMod : ${ConfigMod} = #LHS #word "=" configModValue -> ${ConfigMod(%0, %1)}
+
+configModValue : ${ConfigMod.Value} =
+  | #string -> ${ConfigMod.Value.JustString(%0)}
+  | #number -> ${ConfigMod.Value.JustInt(%0)}
+  | #word   -> ${ConfigMod.Value.fromWord(%0)}
+
+wall : ${Wall} = #wallKind #wallLine* -> ${Wall(%0, %1)}
+
+lexicalSection : ${Stage} = "%%lexis" defn* -> ${Stage.Lexical.raw(%0)}
+
+syntacticalSection : ${Stage} = "%%syntax" defn* -> ${Stage.Syntactical.raw(%0)}
+
+defn = tokenDefn | ruleDefn
+
+tokenDefn : ${Defn} =
+  "%token" (
+    | #LHS #hash typeSpec -> ${TokenDefn(%0, Some(%1), sl1(1))}
+    | #hash               -> ${TokenDefn(%0, None, sl1(0))}
+  )
+
+ruleDefn : ${Defn} =
+  | start #LHS #word typeSpec? "=" expr -> ${RuleDefn(%1, %2, %0, false, %3, sl1(2))}
+  | start #LHS #hash typeSpec? "=" expr -> ${RuleDefn(%1, %2, %0, true,  %3, sl1(2))}
+
+start : ${Boolean} =
+  | ()       -> ${false}
+  | "%start" -> ${true}
+
+expr = or
+
+or : ${Expr} = "|"? (and / "|")+ -> ${many(%0, Or(_, sl0))}
+
+and : ${Expr} = (arrow / "&")+ -> ${many(%0, And(_, sl0))}
+
+arrow =
+  | infix
+  | infix "->" action -> ${Arrow(%0, %1, sl1(1))}
+
+infix =
+  | jux
+  | jux "/" jux -> ${Sep(%0, %1, sl1(1))}
+  | jux "\\" jux -> ${Lookahead(%0, %1, sl1(1))}
+
+jux : ${Expr} = postfix+ -> ${many(%0, Jux(_, sl0))}
+
+postfix =
+  | prefix           
+  | postfix "?"       -> ${Opt(%0, sl1(1))}
+  | postfix "*"       -> ${Rep(%0, Times.AtLeast(0), sl1(1))}
+  | postfix "+"       -> ${Rep(%0, Times.AtLeast(1), sl1(1))}
+  | postfix "^" times -> ${Rep(%0, %1, sl1(2))}
+
+times : ${Times} =
+  | ".." #number           -> ${Times.Between(0, %0)}
+  | #number ".." #number   -> ${Times.Between(%0, %1)}
+  | #number ".."           -> ${Times.AtLeast(%0)}
+  | #number                -> ${Times.Exactly(%0)}
+
+prefix =
+  | "!" prefix -> ${Not(%0, sl1(0))}
+  | nullary
+
+nullary =
+  | "_"              -> ${Wildcard(sl1(0))}
+  | "%eof"           -> ${Eof(sl1(0))}
+  | "%keyword"       -> ${Keywords(sl1(0))}
+  | "(" ")"          -> ${Jux(Vector(), sl0)}
+  | "(" expr ")"     
+  | "[" expr "]"     -> ${CaptureSlice(%0, sl0)}
+  | "<" expr ">"     -> ${Decapture(%0, sl0)}
+  | #word            -> ${SymRef.Plain(%0, sl1(0))}
+  | #hash            -> ${SymRef.Hashtag(%0, sl1(0))}
+  | charSet
+  | strLit          
+
+strLit : ${Expr} =
+  | #string                   -> ${StrLit(%0, caseSensitive = true, sl1(0))}
+  | #CASE_INSENSITIVE #string -> ${StrLit(%0, caseSensitive = false, sl1(1))}
+
+charSet : ${Expr} = #charSet charSetItem* -> ${CharSet(%1, negated = %0, sl0)}
+
+charSetItem : ${CharSetItem} =
+  | #char            -> ${CharSetItem.One(%0.toCodePoint)}
+  | #char ".." #char -> ${CharSetItem.Range(%0.toCodePoint, %1.toCodePoint)}
+
+;;---------- Action ---------- 
+
+action : ${Action} = (actionFrag / ",")+ -> ${Action(%0, 0)}
+
+actionFrag : ${ActionFrag} =
+  | transformer -> ${ActionFrag.JustTransformer(%0)}
+  | mutator     -> ${ActionFrag.JustMutator(%0)}
+  | emitter     -> ${ActionFrag.JustEmitter(%0)}
+  | jump        -> ${ActionFrag.JustJump(%0)}
+
+transformer: ${Transformer} =
+  | code           -> ${Transformer.Invoke(%0)}
+  | "%yield" code  -> ${Transformer.Invoke(%0)}
+  | "%discard"     -> ${Transformer.Discard}
+
+emitter : ${Emitter} =
+  | #hash code?         -> ${Emitter.Hashtag(%0, %1) }
+  | "%emit" #hash code? -> ${Emitter.Hashtag(%0, %1) }
+  | "%emit" code?       -> ${Emitter.Nameless(%0)}
+  | "%keyword" #string  -> ${Emitter.Keyword(%0) }
+
+mutator : ${Mutator} =
+  | "%do" code       -> ${Mutator.Perform(%0) }
+  | "%error" code?   -> ${Mutator.RaiseError(%0) }
+  | "%error" #string -> ${Mutator.RaiseError(%0) }
+
+jump : ${Jump} =
+  | "%goto" #word  -> ${Jump.GoTo(%0)}
+  | "%gosub" #word -> ${Jump.GoSub(%0)}
+  | "%return"      -> ${Jump.Return}
+  | "%halt"        -> ${Jump.Halt}
+
+;;---------- Type ---------- 
+
+typeSpec = ":" (nativeType | foreignType)
+
+foreignType : ${Type} = code -> ${Type.fromString(%0.justText)}
+
+nativeType : ${Type} =   
+  | "%Any"    -> ${Type.Top}
+  | "%Void"   -> ${Type.Void}
+  | "%Char"   -> ${Type.Char}
+  | "%String" -> ${Type.String}
+
+;;---------- Code ---------- 
+
+code : ${Code} =
+  | #codeFrag              -> ${Code(%0)}
+  | #CODE_FRAGS #codeFrag* -> ${Code(CodeFrag.joinAdjacentRawTexts(%0))}

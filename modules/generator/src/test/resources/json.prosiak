@@ -1,0 +1,49 @@
+%%header
+import java.lang.{Double, Integer}
+
+%%lexis-body
+	val strbuf = new StringBuilder
+	def strDone() { val s = strbuf.toString(); strbuf.clear(); s }
+
+%%lexis
+token =
+	| %eof -> %halt
+	| %keyword 
+	| white 
+	| number
+	| '"' -> %goto string
+
+white = '\_ \t \n \r'
+
+#number : ${Double} =
+	| [int (exp? | frac exp?)] -> ${Double.valueOf(%0)}
+	| %"0x" [hex+]             -> ${Integer.parseInt(%0, 16).toDouble}
+
+int = "-"? ("0" | '1..9' '0..9'*)
+frac = "." '0..9'+
+exp = %"e" '+ -'? '0..9'+
+hex = '0..9 a..f A..F'
+
+#string : ${String} = 
+	| _        -> %do ${strbuf += %0}
+	| '"'      -> %emit ${strDone()}, %goto token 
+	| ()       -> %emit ${strDone()}, %goto token, %error ${"Unterminated string literal"}
+	| '\\' esc -> %do ${strbuf += %0}
+
+esc : %Char = 
+	| <'\\ \" /'>
+	| 'bfnrt'      -> ${"\b\f_\n\r\t".apply((%0.toInt - 96) >>> 2)}
+	| "u" [hex^4]  -> ${Integer.parseInt(%0, 16).toChar}
+	| <_>          -> %yield ${%0}, %error ${"Illegal escape character: \"" + %0 + "\""}
+
+%%syntax
+value : ${Any} = 
+	| #string 
+	| #number 
+	| "true"  -> ${true}
+	| "false" -> ${false}
+	| "null"  -> ${null}
+	| "[" (value / ",")* "]"
+	| "{" (kv / ",")* "}" -> ${Map.empty[String, Any] ++ %0}
+
+kv = #string ":" value
