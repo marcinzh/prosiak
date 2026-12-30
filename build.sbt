@@ -33,7 +33,7 @@ lazy val root = project
       ))
     )
   )
-  .aggregate(generator, runtime, devel)
+  .aggregate(runtime, generator, makro, devel)
 
 lazy val generator = project
   .in(file("modules/generator"))
@@ -52,6 +52,13 @@ lazy val generator = project
 lazy val runtime = project
   .in(file("modules/runtime"))
   .settings(name := "prosiak-runtime")
+
+lazy val makro = project
+  .in(file("modules/makro"))
+  .settings(name := "prosiak-makro")
+  .settings(libraryDependencies += "org.scala-lang" %% "scala3-compiler" % scalaVersion.value)
+  .settings(scalacOptions -= "-Werror")
+  .dependsOn(generator)
 
 lazy val devel = project
   .in(file("modules/devel"))
