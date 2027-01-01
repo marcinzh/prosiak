@@ -47,6 +47,7 @@ lazy val generator = project
     D_turbolift_extra,
   ))
   .settings(Compile / doc / scalacOptions += "-skip-by-regex:prosiak\\.generator\\.(common|frontend|middle|backend)")
+  .settings(runScriptName := Some("dist/a"))
   .dependsOn(runtime)
 
 lazy val runtime = project
@@ -68,6 +69,7 @@ lazy val examples = project
 lazy val devel = project
   .in(file("modules/devel"))
   .settings(publish / skip := true)
+  .settings(runScriptName := Some("dist/r"))
   .dependsOn(generator)
 
 //-------------------------------------------------
@@ -103,3 +105,23 @@ cls := { print("\u001b[0m\u001b[2J\u001bc") }
 watchBeforeCommand := Watch.clearScreen
 watchTriggeredMessage := Watch.clearScreenOnTrigger
 watchForceTriggerOnAnyChange := true
+
+lazy val runScriptName = settingKey[Option[String]]("Optional script name for makeRunScript")
+lazy val makeRunScript = taskKey[Unit]("Generate a run script for the subproject")
+makeRunScript := Def.uncached {
+  val N = "\\\n"
+  implicit val conv: xsbti.FileConverter = fileConverter.value
+
+  val mainClass = (Compile / discoveredMainClasses).value.headOption
+    .getOrElse(sys.error("No main class found in this subproject"))
+
+  val cp = (Compile / fullClasspath).value
+    .map(e => conv.toPath(e.data).toFile)
+    .mkString(java.io.File.pathSeparator + N)
+
+  val scriptName = runScriptName.?.value.flatten.getOrElse(s"run-${thisProject.value.id}.sh")
+  val script = file(scriptName)
+  IO.write(script, s"#!/bin/sh\njava -cp $N$cp$N $mainClass $$@")
+  script.setExecutable(true)
+  println(s"Script written to: ${script.getAbsolutePath}")
+}
